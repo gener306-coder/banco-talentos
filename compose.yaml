@@ -3,6 +3,8 @@ name: banco-talentos
 services:
   db:
     image: docker.io/postgis/postgis:17-3.5
+    # La imagen oficial solo se publica para amd64; en Apple Silicon (M1 a M4) corre con Rosetta en Docker Desktop.
+    platform: linux/amd64
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-banco_talentos}
       POSTGRES_USER: ${POSTGRES_USER:-banco_talentos}
