@@ -292,6 +292,8 @@ sh scripts/simulation.sh explain                # EXPLAIN ANALYZE de las consult
 sh scripts/simulation.sh down                   # detener conservando los datos (down --purge los borra)
 ```
 
+En una Mac con Apple Silicon (M1 a M4), activa en Docker Desktop «Use Rosetta for x86_64/amd64 emulation». La imagen de PostGIS solo existe para amd64, y los archivos Compose la fijan con `platform: linux/amd64`. Las demás imágenes corren nativas.
+
 Las cuentas de demostración son `admin@sim.test`, `secretaria01@sim.test`, `institucion01-1@sim.test` y `empresa001-1@sim.test`, todas con la misma contraseña. Los comandos `simulation:*` se niegan a correr fuera de `APP_ENV=simulation` y de su base. Los informes quedan en `backend/storage/simulation/`, excluido de Git. Los resultados y las recomendaciones de la primera ejecución están en [docs/simulacion-carga.md](docs/simulacion-carga.md).
 
 ## Operación local
