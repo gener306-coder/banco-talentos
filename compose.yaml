@@ -78,6 +78,8 @@ services:
         LOCAL_UID: ${LOCAL_UID:-1000}
         LOCAL_GID: ${LOCAL_GID:-1000}
     init: true
+    # Si la laptop se suspende, queue:listen cree que excedió su --timeout y termina con error.
+    restart: on-failure
     command: ["php", "artisan", "queue:listen", "--queue=videos,default", "--timeout=900", "--tries=2"]
     environment:
       MAIL_MAILER: smtp
