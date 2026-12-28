@@ -125,15 +125,10 @@ main:has(.linkage-chat.is-ready) { margin-bottom: 1rem; }
 .linkage-thread-latest { position: absolute; z-index: 3; bottom: calc(var(--chat-bottom, 0px) + 0.75rem); left: 50%; transform: translateX(-50%);
   box-shadow: 0 4px 12px color-mix(in srgb, var(--shadow) 12%, transparent); }
 
-/* Separador de día (estilo Apple): se queda fijo bajo el encabezado mientras su día está a la vista. */
-.linkage-day-label { position: sticky; top: calc(var(--chat-top, 0px) + 0.5rem); z-index: 1; display: flex; justify-content: center;
-  margin: 0.75rem 0; pointer-events: none; }
-.linkage-day-label span { padding: 0.2rem 0.75rem; border: 1px solid var(--border); border-radius: 999px; background: var(--glass);
-  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); color: var(--text); font-size: var(--type-xs); font-weight: 700; }
-/* Fijo bajo el encabezado, el separador solo se ve mientras se desplaza el hilo y luego se desvanece para no tapar
-   mensajes (como en WhatsApp). En su lugar dentro del hilo siempre se ve. */
-.linkage-day-label.stuck span { opacity: 0; transition: opacity 300ms ease-out; }
-.linkage-thread.is-scrolling .linkage-day-label.stuck span { opacity: 1; transition-duration: 100ms; }
+/* Separador de día: estático, antes del primer mensaje de su día. Se desplaza con el hilo y nunca tapa mensajes. */
+.linkage-day-label { display: flex; justify-content: center; margin: 0.75rem 0; }
+.linkage-day-label span { padding: 0.2rem 0.75rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  color: var(--text); font-size: var(--type-xs); font-weight: 700; }
 
 /* Burbujas (estilo Messenger). Cada mensaje es una fila: el remitente va sobre el grupo, fuera de la burbuja; del otro
    lado, su avatar acompaña la última burbuja del grupo. Las propias, a la derecha con el color de acento; las ajenas, a

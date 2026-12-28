@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext } from '../auth/auth-context'
 import type { AuthState } from '../auth/auth-context'
-import { COUNTER_FROM, DAY_LABEL_IDLE_MS, LinkageConversation, POLL_INTERVAL_MS, SEND_HINT } from './LinkageConversation'
+import { COUNTER_FROM, LinkageConversation, POLL_INTERVAL_MS, SEND_HINT } from './LinkageConversation'
 import type { LinkageStatus } from './api'
 import { introMessages, LINKAGE_READ_EVENT } from './conversationApi'
 import type { IntroMessage, LinkageMessage, LinkageSide } from './conversationApi'
@@ -388,21 +388,24 @@ describe('presentación de mensajería (T-S13-07)', () => {
     expect(todayGroup.querySelector('.linkage-avatar')).toBeNull()
   })
 
-  it('el separador fijo se ve mientras se desplaza el hilo y se desvanece al detenerse, para no tapar mensajes', async () => {
-    const position = (top: number) => ({ top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) })
+  it('cada día muestra su fecha una sola vez, antes de sus mensajes, y no cambia al desplazar el hilo', async () => {
+    const now = new Date()
+    const iso = (daysAgo: number, minute: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, 0, minute).toISOString()
+    thread = [
+      { ...message(1, false, 'Uno'), created_at: iso(1, 0) },
+      { ...message(2, true, 'Dos'), created_at: iso(0, 0) },
+      { ...message(3, true, 'Tres'), created_at: iso(0, 1) },
+    ]
+    lastRead = 3
     renderConversation()
     const log = await screen.findByRole('log', { name: 'Mensajes' })
-    const label = log.querySelector<HTMLElement>('.linkage-day-label')!
-    // En su lugar dentro del hilo (más abajo que la posición fija) nunca se marca como fijo.
-    vi.spyOn(label, 'getBoundingClientRect').mockReturnValue(position(120))
+    await within(log).findByRole('region', { name: 'Hoy' })
+    const labels = [...log.querySelectorAll('.linkage-day-label')]
+    expect(labels.map((label) => label.textContent)).toEqual(['Ayer', 'Hoy'])
+    expect(labels.every((label) => label.nextElementSibling?.matches('.linkage-thread-list'))).toBe(true)
     fireEvent.scroll(log)
-    expect(log).toHaveClass('is-scrolling')
-    expect(label).not.toHaveClass('stuck')
-    // Fijo bajo el encabezado: solo visible mientras dura el desplazamiento.
-    vi.spyOn(label, 'getBoundingClientRect').mockReturnValue(position(0))
-    fireEvent.scroll(log)
-    expect(label).toHaveClass('stuck')
-    await waitFor(() => expect(log).not.toHaveClass('is-scrolling'), { timeout: DAY_LABEL_IDLE_MS + 1000 })
+    expect(log).toHaveAttribute('class', 'linkage-thread')
+    expect(labels.every((label) => label.className === 'linkage-day-label')).toBe(true)
   })
 
   it('del otro lado, el avatar acompaña solo la última burbuja del grupo y las demás reservan su espacio', async () => {
