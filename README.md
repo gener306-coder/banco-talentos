@@ -69,6 +69,7 @@ Se despliega con GitHub Actions por OIDC, sin llaves estáticas:
 
 - [Plan técnico](docs/infra/pilot-aws-plan.md): decisiones, arquitectura, costos y seguridad.
 - [Runbook](docs/infra/runbook-pilot.md): primer despliegue, operación diaria, respaldos, recreación y cómo pausar o destruir el piloto.
+- [Entrega](docs/infra/entrega.md): cómo pasar la plataforma a cuentas institucionales, con lista de comprobación y acta.
 
 ## Desarrollo local
 
