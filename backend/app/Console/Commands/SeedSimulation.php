@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Console\Commands\Concerns\GuardsSimulation;
 use App\Enums\MexicanState;
 use App\Support\Simulation\SimulationDataset;
+use App\Support\Simulation\SimulationVideos;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -23,6 +24,7 @@ class SeedSimulation extends Command
         {--state=15 : Clave INEGI del estado principal}
         {--seed=20261029 : Semilla para reproducir los mismos datos}
         {--password= : Contraseña de las cuentas de demostración; sin ella se genera una}
+        {--videos=0 : Instituciones con videos ficticios, dos por institución (requiere ffmpeg)}
         {--fresh : Borra la base de simulación y vuelve a migrar antes de cargar}';
 
     protected $description = 'Carga datos aleatorios realistas en la base de simulación.';
@@ -30,7 +32,7 @@ class SeedSimulation extends Command
     private const TABLES = [
         'institutions', 'users', 'students', 'student_identities', 'student_skills', 'student_languages',
         'student_certifications', 'student_projects', 'student_social_security', 'companies', 'opportunities',
-        'linkage_requests',
+        'linkage_requests', 'linkage_messages', 'student_disclosures', 'institution_videos', 'account_audit_events',
     ];
 
     public function handle(): int
@@ -40,7 +42,7 @@ class SeedSimulation extends Command
         }
 
         $options = [];
-        foreach (['institutions' => 1, 'students' => 1, 'companies' => 1, 'opportunities' => 1, 'linkages' => 0, 'seed' => 0] as $name => $minimum) {
+        foreach (['institutions' => 1, 'students' => 1, 'companies' => 1, 'opportunities' => 1, 'linkages' => 0, 'seed' => 0, 'videos' => 0] as $name => $minimum) {
             $value = filter_var($this->option($name), FILTER_VALIDATE_INT, ['options' => ['min_range' => $minimum]]);
             if ($value === false) {
                 $this->error("--{$name} debe ser un entero mayor o igual que {$minimum}.");
@@ -73,6 +75,9 @@ class SeedSimulation extends Command
         $started = microtime(true);
         $accounts = (new SimulationDataset($options, fn (string $label, int $count) => $this->line(sprintf('  %-30s %s', $label, number_format($count)))))
             ->run($password);
+        if ($options['videos'] > 0) {
+            $this->line(sprintf('  %-30s %s', 'Videos promocionales', SimulationVideos::create($options['videos'])));
+        }
         DB::statement('ANALYZE');
 
         $this->newLine();

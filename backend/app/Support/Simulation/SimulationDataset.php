@@ -4,7 +4,11 @@ namespace App\Support\Simulation;
 
 use App\Enums\LinkageRequestStatus;
 use App\Enums\MexicanState;
+use App\Enums\SetupDeliveryMethod;
+use App\Models\AccountAuditEvent;
+use App\Models\StudentDisclosure;
 use App\Support\CatalogSlug;
+use App\Support\SkillSeedCatalog;
 use App\Support\SocialSecurityNumber;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -46,6 +50,9 @@ final class SimulationDataset
     /** @var list<string> */
     private array $softSkills = [];
 
+    /** @var list<array<string, mixed>> eventos de account_audit_events, que se insertan al final */
+    private array $auditEvents = [];
+
     /**
      * @param  array{institutions: int, students: int, companies: int, opportunities: int, linkages: int, state: string, seed: int}  $options
      */
@@ -71,6 +78,7 @@ final class SimulationDataset
             $companies = $this->createCompanies($secretaries);
             $opportunities = $this->createOpportunities($companies);
             $this->createLinkages($students, $institutions, $companies, $opportunities);
+            $this->createAuditEvents($admin, $institutions, $companies);
 
             return [
                 'admin' => 'admin@'.self::DOMAIN,
@@ -118,17 +126,21 @@ final class SimulationDataset
 
         for ($i = 1; $i <= $this->options['institutions']; $i++) {
             [$label, $prefix, $cctType] = SimulationCatalog::INSTITUTION_TYPES[($i - 1) % count(SimulationCatalog::INSTITUTION_TYPES)];
-            $town = $towns[($i - 1) % count($towns)]['name'];
+            // Las primeras llevan un nombre ficticio, para que una demostración no use el de un plantel real.
+            $names = SimulationCatalog::INSTITUTION_NAMES[$state] ?? SimulationCatalog::INSTITUTION_NAMES['*'];
+            $name = $names[$i - 1] ?? $label.' '.$towns[($i - 1) % count($towns)]['name'];
             $created = $this->start->addDays($i);
             $active = $i < $this->options['institutions'] || $this->options['institutions'] === 1;
             $id = $this->insertReturning('institutions', [[
-                'name' => "{$label} {$town}",
+                'name' => $name,
                 'cct' => sprintf('%s%s%04d%s', $state, $cctType, $i, chr(65 + $i % 26)),
                 'contact_name' => $this->personName(),
                 'contact_position' => $this->chance(0.7) ? $this->pick(['Jefatura de Vinculación', 'Coordinación del Modelo Dual', 'Dirección Académica']) : null,
                 'contact_email' => sprintf('vinculacion@inst%02d.%s', $i, self::DOMAIN),
-                'contact_phone' => $this->chance(0.7) ? sprintf('+52 834 %03d %04d', $this->random->getInt(100, 999), $this->random->getInt(0, 9999)) : null,
+                'contact_phone' => $this->chance(0.7) ? sprintf('+52 %s %03d %04d', SimulationCatalog::PHONE_AREA_CODES[$state] ?? SimulationCatalog::PHONE_AREA_CODES['*'], $this->random->getInt(100, 999), $this->random->getInt(0, 9999)) : null,
                 'is_active' => $active,
+                // Con su perfil capturado, la bienvenida ya terminó (HU-S16-06).
+                'onboarding_dismissed_at' => $created,
                 'created_at' => $created,
                 'updated_at' => $created,
             ]])[0];
@@ -146,24 +158,46 @@ final class SimulationDataset
             $institutions[$id] = ['active' => $active, 'created' => $created, 'users' => $configured, 'prefix' => $prefix.str_pad((string) $i, 2, '0', STR_PAD_LEFT)];
         }
         $this->report('Instituciones', count($institutions));
+        $this->createInvitedInstitutions($admin);
 
         return $institutions;
     }
 
+    /** HU-S16-06: dos instituciones recién invitadas, sin alumnos: una con el acceso pendiente y otra con el perfil incompleto. */
+    private function createInvitedInstitutions(int $admin): void
+    {
+        $invitations = [['invitada-inst1', true], ['invitada-inst2', false]];
+        foreach ($invitations as $index => [$local, $pending]) {
+            $created = $this->now->subDays(6 - 2 * $index);
+            $id = $this->insertReturning('institutions', [[
+                'name' => null, 'is_active' => true, 'onboarding_dismissed_at' => null, 'created_at' => $created, 'updated_at' => $created,
+            ]])[0];
+            $this->insertUsers([$this->user($local.'@'.self::DOMAIN, $local, 'INSTITUTION', $created,
+                ['institution_id' => $id, 'created_by' => $admin, 'password_setup_required' => $pending])]);
+            $this->audit($admin, AccountAuditEvent::INSTITUTION_INVITED, 'institution', $id, $created);
+        }
+        $this->report('Instituciones invitadas', count($invitations));
+    }
+
     private function createSkills(): void
     {
+        // El catálogo semilla real (HU-S10-01), con sus alias; las de la simulación que falten se agregan.
         $rows = [];
+        foreach (SkillSeedCatalog::rows() as $skill) {
+            $rows[$skill['slug']] = ['name' => $skill['name'], 'slug' => $skill['slug'], 'kind' => $skill['kind'],
+                'aliases' => json_encode($skill['aliases']), 'created_at' => $this->start, 'updated_at' => $this->start];
+        }
         foreach (SimulationCatalog::TECHNICAL_SKILLS as $area => $names) {
             foreach ($names as $name) {
                 $slug = CatalogSlug::from($name);
                 $this->areaSkills[$area][] = $slug;
-                $rows[$slug] ??= ['name' => $name, 'slug' => $slug, 'kind' => 'technical', 'created_at' => $this->start, 'updated_at' => $this->start];
+                $rows[$slug] ??= ['name' => $name, 'slug' => $slug, 'kind' => 'technical', 'aliases' => '[]', 'created_at' => $this->start, 'updated_at' => $this->start];
             }
         }
         foreach (SimulationCatalog::SOFT_SKILLS as $name) {
             $slug = CatalogSlug::from($name);
             $this->softSkills[] = $slug;
-            $rows[$slug] = ['name' => $name, 'slug' => $slug, 'kind' => 'soft', 'created_at' => $this->start, 'updated_at' => $this->start];
+            $rows[$slug] ??= ['name' => $name, 'slug' => $slug, 'kind' => 'soft', 'aliases' => '[]', 'created_at' => $this->start, 'updated_at' => $this->start];
         }
         $ids = $this->insertReturning('skills', array_values($rows));
         $this->skills = array_combine(array_keys($rows), $ids);
@@ -312,9 +346,13 @@ final class SimulationDataset
                         'position' => $position, 'created_at' => $created, 'updated_at' => $created];
                 }
 
-                if ($this->chance(0.15)) {
-                    $links[] = [...$owner, 'kind' => 'linkedin', 'url' => sprintf('https://www.linkedin.com/in/perfil-%d', $studentId),
-                        'position' => 0, 'created_at' => $created, 'updated_at' => $created];
+                // Enlaces ficticios: solo salen hacia la empresa por la ficha compartida (Sprint 19).
+                $position = 0;
+                foreach (SimulationCatalog::LINKS[$item['area']] as $kind => $url) {
+                    if ($this->chance(0.4)) {
+                        $links[] = [...$owner, 'kind' => $kind, 'url' => sprintf($url, $studentId),
+                            'position' => $position++, 'created_at' => $created, 'updated_at' => $created];
+                    }
                 }
             }
 
@@ -324,6 +362,13 @@ final class SimulationDataset
                 } while (isset($nssTaken[$nss]));
                 $nssTaken[$nss] = true;
                 $security[] = [...$owner, 'nss' => Crypt::encryptString($nss), 'nss_hash' => SocialSecurityNumber::blindIndex($nss),
+                    'insurance_type' => 'IMSS', 'insurer_name' => null, 'policy_number' => null,
+                    'created_at' => $created, 'updated_at' => $created];
+            } elseif ($this->chance(0.25)) {
+                // Seguro distinto del IMSS (T-S8-07).
+                $security[] = [...$owner, 'nss' => null, 'nss_hash' => null, 'insurance_type' => 'OTHER',
+                    'insurer_name' => $this->pick(SimulationCatalog::INSURERS),
+                    'policy_number' => Crypt::encryptString(sprintf('POL-%07d', $this->random->getInt(0, 9999999))),
                     'created_at' => $created, 'updated_at' => $created];
             }
         }
@@ -334,10 +379,12 @@ final class SimulationDataset
         $certificationIds = $this->insertReturning('student_certifications', $certifications);
         $credentials = [];
         foreach ($certifications as $index => $certification) {
-            if ($this->chance(0.2)) {
+            if ($this->chance(0.4)) {
+                $online = $this->chance(0.5);
                 $credentials[] = ['certification_id' => $certificationIds[$index], 'student_id' => $certification['student_id'],
                     'institution_id' => $certification['institution_id'], 'credential_id' => sprintf('CRED-%08d', $certificationIds[$index]),
-                    'credential_url' => null, 'verifiable' => false, 'created_at' => $certification['created_at'], 'updated_at' => $certification['created_at']];
+                    'credential_url' => $online ? sprintf('https://www.credly.com/badges/demostracion-%08d', $certificationIds[$index]) : null,
+                    'verifiable' => $online, 'created_at' => $certification['created_at'], 'updated_at' => $certification['created_at']];
             }
         }
         $this->insertMany('student_certification_credentials', $credentials);
@@ -350,12 +397,20 @@ final class SimulationDataset
     private function createCompanies(array $secretaries): array
     {
         $companies = [];
-        $rfcs = [];
+        $rfcs = $names = [];
         for ($i = 1; $i <= $this->options['companies']; $i++) {
-            $sector = $this->weighted(SimulationCatalog::SECTOR_WEIGHTS);
-            [$state, $municipality] = $this->location();
-            $created = $this->between($this->start->addDays(20), $this->now->subDays(20));
-            $name = $this->pick(SimulationCatalog::COMPANY_WORDS).' '.$this->pick(SimulationCatalog::COMPANY_NAMES);
+            // La de demostración es manufacturera y de las más antiguas, para que tenga historia.
+            $sector = $i === 1 ? '31-33' : (string) $this->weighted(SimulationCatalog::SECTOR_WEIGHTS);
+            do {
+                [$state, $municipality] = $this->location();
+            } while ($i === 1 && $state !== $this->options['state']);
+            $created = $i === 1 ? $this->start->addDays(20) : $this->between($this->start->addDays(20), $this->now->subDays(20));
+            $attempts = 0;
+            do {
+                $word = $this->pick($attempts++ < 50 ? SimulationCatalog::SECTOR_WORDS[$sector] ?? SimulationCatalog::COMPANY_WORDS : SimulationCatalog::COMPANY_WORDS);
+                $name = $word.' '.$this->pick(SimulationCatalog::COMPANY_NAMES);
+            } while (isset($names[$name]) && $attempts < 200);
+            $names[$name] = true;
             do {
                 $rfc = strtoupper(substr(CatalogSlug::from(str_replace(' ', '', $name)), 0, 3)).$created->format('ymd').strtoupper(substr(bin2hex($this->random->getBytes(2)), 0, 3));
                 $rfc = preg_replace('/[^A-Z0-9Ñ&]/', 'X', $rfc);
@@ -366,7 +421,7 @@ final class SimulationDataset
 
             $id = $this->insertReturning('companies', [[
                 'legal_name' => $name.', '.$this->pick(SimulationCatalog::COMPANY_SUFFIXES),
-                'trade_name' => $this->chance(0.7) ? $name : null,
+                'trade_name' => $i === 1 || $this->chance(0.7) ? $name : null,
                 'rfc' => $rfc,
                 'sector_code' => $sector,
                 'state_code' => $state,
@@ -426,6 +481,7 @@ final class SimulationDataset
             // M3: sin nombre de la persona, la cuenta guarda su correo como nombre provisional.
             $this->insertUsers([$this->user($local.'@'.self::DOMAIN, $local, 'COMPANY', $created,
                 ['company_id' => $id, 'created_by' => $registeredBy, 'password_setup_required' => $pending])]);
+            $this->audit($registeredBy, AccountAuditEvent::COMPANY_INVITED, 'company', $id, $created);
         }
         $this->report('Empresas invitadas', count($invitations));
     }
@@ -436,8 +492,11 @@ final class SimulationDataset
         $rows = $skills = $meta = [];
         $companyIds = array_keys($companies);
         for ($i = 0; $i < $this->options['opportunities']; $i++) {
-            // Cada empresa recibe al menos una antes de repartir el resto al azar.
-            $companyId = $i < count($companyIds) ? $companyIds[$i] : $this->pick($companyIds);
+            // Cada empresa recibe al menos una antes de repartir el resto al azar,
+            // y la de demostración, hasta cinco más, siempre activas.
+            $extra = $i >= count($companyIds) && $i < count($companyIds) + 5;
+            $companyId = $i < count($companyIds) ? $companyIds[$i] : ($extra ? $companyIds[0] : $this->pick($companyIds));
+            $showcase = $companyId === $companyIds[0];
             $company = $companies[$companyId];
             $area = $this->pick(SimulationCatalog::SECTOR_AREAS[$company['sector']] ?? ['business']);
             $created = $this->between($company['created'], $this->now->subDays(5));
@@ -449,7 +508,7 @@ final class SimulationDataset
                 'program' => $this->pick(SimulationCatalog::PROGRAMS[$area]),
                 // T-S14-10: el periodo mínimo es solo un número. La misma tirada conserva la secuencia del generador.
                 'period_number' => $this->random->getInt(3, $fourMonth ? 9 : 8),
-                'vacancies' => $this->weighted([1 => 30, 2 => 30, 3 => 20, 5 => 12, 10 => 8]),
+                'vacancies' => $showcase ? $this->random->getInt(3, 6) : $this->weighted([1 => 30, 2 => 30, 3 => 20, 5 => 12, 10 => 8]),
                 'can_relocate' => $this->chance(0.2),
                 'state_code' => $company['state'],
                 'municipality_code' => $company['municipality'],
@@ -457,7 +516,7 @@ final class SimulationDataset
                 'description' => 'Participación en proyectos reales del área con acompañamiento de un mentor de la empresa y objetivos de aprendizaje acordados con la institución.',
                 'language_code' => $language ? 'en' : null,
                 'min_level' => $language ? $this->random->getInt(2, 5) : null,
-                'is_active' => $this->chance(0.8),
+                'is_active' => $showcase || $this->chance(0.8),
                 'created_by' => $this->pick($company['users']),
                 'created_at' => $created,
                 'updated_at' => $created,
@@ -495,50 +554,200 @@ final class SimulationDataset
         $taken = [];
         $rows = [];
         $attempts = 0;
+        // Las primeras solicitudes se concentran en las cuentas de demostración, con unas en común entre las dos.
+        $showcase = min(45, intdiv($this->options['linkages'], 8));
+        $companyOpportunities = array_keys(array_filter($opportunities, fn (array $item) => $item['company'] === array_key_first($companies)));
+        $institutionStudents = array_values(array_filter($everyone, fn (array $item) => $item['institution'] === array_key_first($institutions)));
+        $accepted = [];
+        $vacancies = DB::table('opportunities')->pluck('vacancies', 'id');
 
         while (count($rows) < $this->options['linkages'] && $attempts++ < $this->options['linkages'] * 5) {
-            $opportunityId = $this->pick($opportunityIds);
+            $index = count($rows);
+            $opportunityId = $this->pick($index < $showcase && $companyOpportunities !== [] ? $companyOpportunities : $opportunityIds);
             $opportunity = $opportunities[$opportunityId];
             // El 60 % de las solicitudes busca un alumno de la misma carrera que pide la oportunidad.
             $pool = isset($students[$opportunity['program']]) && $this->chance(0.6) ? $students[$opportunity['program']] : $everyone;
-            $student = $this->pick($pool);
+            $student = $this->pick($index >= intdiv($showcase, 2) && $index < 3 * $showcase && $institutionStudents !== [] ? $institutionStudents : $pool);
             $key = $opportunity['company'].'-'.$student['id'].'-'.$opportunityId;
             if (isset($taken[$key])) {
                 continue;
             }
             $taken[$key] = true;
 
-            $created = $this->between(max($opportunity['created'], $student['created']), $this->now->subHour());
-            $status = $this->weighted(['PENDIENTE_INSTITUCION' => 45, 'ACEPTADA' => 30, 'RECHAZADA' => 15, 'CANCELADA' => 10]);
+            $status = $this->weighted(['PENDIENTE_INSTITUCION' => 34, 'ACEPTADA' => 34, 'RECHAZADA' => 14, 'CANCELADA' => 9, 'BAJA' => 9]);
             $responders = $institutions[$student['institution']]['users'];
-            $answered = in_array($status, ['ACEPTADA', 'RECHAZADA'], true) && $responders !== [];
-            if (in_array($status, ['ACEPTADA', 'RECHAZADA'], true) && ! $answered) {
+            if ($responders === [] && in_array($status, ['ACEPTADA', 'RECHAZADA', 'BAJA'], true)) {
                 $status = LinkageRequestStatus::PENDING_INSTITUTION->value;
             }
-            $respondedAt = $answered ? min($created->addHours($this->random->getInt(2, 24 * 14)), $this->now) : null;
+            // T-S14-11: una oportunidad nunca acepta más solicitudes que sus lugares.
+            if ($status === 'ACEPTADA' && ($accepted[$opportunityId] ?? 0) >= $vacancies[$opportunityId]) {
+                $status = 'RECHAZADA';
+            }
+            if ($status === 'ACEPTADA') {
+                $accepted[$opportunityId] = ($accepted[$opportunityId] ?? 0) + 1;
+            }
+            $earliest = max($opportunity['created'], $student['created']);
+            // Lo pendiente es reciente: una institución no deja meses sin responder.
+            $created = $status === 'PENDIENTE_INSTITUCION'
+                ? $this->between(max($earliest, $this->now->subDays(21)), $this->now->subHour())
+                : $this->between($earliest, max($earliest, $this->now->subDays(10)));
+            $answered = in_array($status, ['ACEPTADA', 'RECHAZADA', 'BAJA'], true);
+            $respondedAt = $answered ? min($created->addHours($this->random->getInt(2, 24 * 7)), $this->now->subMinutes(30)) : null;
+            $respondedAt = $respondedAt === null ? null : max($respondedAt, $created);
+            $responder = $answered ? $this->pick($responders) : null;
+            $requester = $this->pick($companies[$opportunity['company']]['users']);
+            // T-S14-13: la baja la registra cualquiera de los dos lados.
+            $terminated = $status === 'BAJA' ? $this->between($respondedAt, $this->now->subMinutes(20)) : null;
+            $party = $terminated === null ? null : $this->pick(['COMPANY', 'INSTITUTION']);
+            $responses = $status === 'RECHAZADA' ? SimulationCatalog::REJECTION_MESSAGES : SimulationCatalog::ACCEPTANCE_MESSAGES;
 
             $rows[] = [
                 'company_id' => $opportunity['company'],
                 'opportunity_id' => $opportunityId,
                 'student_id' => $student['id'],
                 'institution_id' => $student['institution'],
-                'requested_by' => $this->pick($companies[$opportunity['company']]['users']),
+                'requested_by' => $requester,
                 'message' => $this->chance(0.7) ? $this->pick(SimulationCatalog::LINKAGE_MESSAGES) : null,
                 'status' => $status,
-                'responded_by' => $answered ? $this->pick($responders) : null,
+                'responded_by' => $responder,
                 'responded_at' => $respondedAt,
-                'response_message' => $answered && $this->chance(0.6) ? $this->pick(SimulationCatalog::RESPONSE_MESSAGES) : null,
+                'response_message' => $answered && $this->chance(0.8) ? $this->pick($responses) : null,
+                'terminated_at' => $terminated,
+                'terminated_by' => $terminated === null ? null : ($party === 'COMPANY' ? $requester : $responder),
+                'terminated_party' => $party,
+                'termination_reason' => $terminated === null ? null : $this->pick(SimulationCatalog::TERMINATION_REASONS),
                 'created_at' => $created,
-                'updated_at' => $respondedAt ?? ($status === 'CANCELADA' ? min($created->addDays(2), $this->now) : $created),
+                'updated_at' => $terminated ?? $respondedAt ?? ($status === 'CANCELADA' ? min($created->addDays(2), $this->now) : $created),
             ];
         }
-        $this->insertMany('linkage_requests', $rows);
+        $ids = $this->insertReturning('linkage_requests', $rows);
         $this->report('Solicitudes de vinculación', count($rows));
+        $this->createMessages($ids, $rows);
+        $this->createDisclosures($ids, $rows);
+    }
+
+    /** Conversaciones de las vinculaciones aceptadas o dadas de baja (Sprint 13), algunas con mensajes sin leer. */
+    private function createMessages(array $ids, array $rows): void
+    {
+        $total = 0;
+        foreach ($rows as $index => $row) {
+            if (! in_array($row['status'], ['ACEPTADA', 'BAJA'], true) || $this->chance(0.2)) {
+                continue;
+            }
+            $script = $this->pick(SimulationCatalog::CONVERSATIONS);
+            // Al menos un mensaje; la conversación puede ir a la mitad.
+            $count = $this->random->getInt(1, count($script));
+            $end = $row['terminated_at'] ?? $this->now->subMinutes(5);
+            $span = max(0, min($end->getTimestamp() - $row['responded_at']->getTimestamp(), 12 * 86400));
+            $messages = [];
+            foreach (array_slice($script, 0, $count) as $position => [$party, $body]) {
+                $messages[] = [
+                    'linkage_request_id' => $ids[$index],
+                    'sender_party' => $party,
+                    'sender_user_id' => $party === 'COMPANY' ? $row['requested_by'] : $row['responded_by'],
+                    'body' => $body,
+                    'created_at' => $row['responded_at']->addSeconds(intdiv($span * ($position + 1), count($script) + 1)),
+                ];
+            }
+            $messageIds = $this->insertReturning('linkage_messages', $messages);
+            $last = end($messageIds);
+            $sender = end($messages)['sender_party'];
+            // Quien escribió al último ya leyó todo; el otro lado, hasta su último mensaje propio si no ha leído lo nuevo.
+            $unread = $row['status'] === 'ACEPTADA' && $this->chance(0.4);
+            $own = null;
+            foreach ($messages as $position => $message) {
+                $own = $message['sender_party'] !== $sender ? $messageIds[$position] : $own;
+            }
+            $other = $unread ? $own : $last;
+            DB::table('linkage_requests')->where('id', $ids[$index])->update([
+                'last_message_at' => end($messages)['created_at'],
+                'company_last_read_message_id' => $sender === 'COMPANY' ? $last : $other,
+                'institution_last_read_message_id' => $sender === 'INSTITUTION' ? $last : $other,
+            ]);
+            $total += count($messages);
+        }
+        $this->report('Mensajes de las conversaciones', $total);
+    }
+
+    /** Fichas compartidas con la empresa (Sprint 19, D1): vigentes, retiradas por la institución o por la baja. */
+    private function createDisclosures(array $ids, array $rows): void
+    {
+        $disclosures = [];
+        foreach ($rows as $index => $row) {
+            if (! in_array($row['status'], ['ACEPTADA', 'BAJA'], true) || ! $this->chance(0.55)) {
+                continue;
+            }
+            $end = $row['terminated_at'] ?? $this->now->subMinutes(5);
+            $disclosed = $this->between($row['responded_at'], min($end, $row['responded_at']->addDays(5)));
+            $reason = match (true) {
+                $row['status'] === 'BAJA' => StudentDisclosure::REVOKED_BY_TERMINATION,
+                $this->chance(0.1) => StudentDisclosure::REVOKED_BY_INSTITUTION,
+                default => null,
+            };
+            $disclosures[] = [
+                'linkage_request_id' => $ids[$index],
+                'institution_id' => $row['institution_id'],
+                'company_id' => $row['company_id'],
+                'student_id' => $row['student_id'],
+                'fields' => json_encode($this->pick([StudentDisclosure::SHAREABLE, StudentDisclosure::SHAREABLE, ['full_name'], ['full_name', 'links']])),
+                'consent_confirmed_at' => $disclosed,
+                'disclosed_by' => $row['responded_by'],
+                'disclosed_at' => $disclosed,
+                'revoked_by' => match ($reason) {
+                    StudentDisclosure::REVOKED_BY_TERMINATION => $row['terminated_by'],
+                    StudentDisclosure::REVOKED_BY_INSTITUTION => $row['responded_by'],
+                    default => null,
+                },
+                'revoked_at' => match ($reason) {
+                    StudentDisclosure::REVOKED_BY_TERMINATION => $row['terminated_at'],
+                    StudentDisclosure::REVOKED_BY_INSTITUTION => $this->between($disclosed, $this->now),
+                    default => null,
+                },
+                'revoked_reason' => $reason,
+            ];
+        }
+        $this->insertMany('student_disclosures', $disclosures);
+        $this->report('Fichas compartidas', count($disclosures));
+    }
+
+    /** Bitácora de cuentas y organizaciones (Sprints 14 y 16): solo los nombres de los campos, nunca sus valores. */
+    private function createAuditEvents(int $admin, array $institutions, array $companies): void
+    {
+        $this->audit(null, AccountAuditEvent::ADMIN_BOOTSTRAPPED, 'user', $admin, $this->start->subMonth());
+        foreach (['institution' => $institutions, 'company' => $companies] as $type => $organizations) {
+            foreach ($organizations as $id => $organization) {
+                $user = $organization['users'][0];
+                if ($this->chance(0.5)) {
+                    $this->audit($user, AccountAuditEvent::ORGANIZATION_PROFILE_UPDATED, $type, $id,
+                        $this->between($organization['created']->addDay(), $this->now), $this->pick([['contact_phone'], ['contact_name', 'contact_position']]));
+                }
+                if ($this->chance(0.25)) {
+                    $this->audit($user, AccountAuditEvent::PASSWORD_CHANGED, 'user', $user, $this->between($organization['created']->addDay(), $this->now));
+                }
+                if ($this->chance(0.15)) {
+                    $this->audit($user, AccountAuditEvent::ACCOUNT_UPDATED, 'user', $user, $this->between($organization['created']->addDay(), $this->now), ['name']);
+                }
+            }
+        }
+        usort($this->auditEvents, fn (array $a, array $b) => $a['created_at'] <=> $b['created_at']);
+        $this->insertMany('account_audit_events', $this->auditEvents);
+        $this->report('Eventos de la bitácora', count($this->auditEvents));
+    }
+
+    /** @param  list<string>  $fields */
+    private function audit(?int $actor, string $event, string $type, int $subject, CarbonImmutable $at, array $fields = []): void
+    {
+        $this->auditEvents[] = [
+            'actor_id' => $actor,
+            'actor_kind' => $actor === null ? AccountAuditEvent::ACTOR_CLI : AccountAuditEvent::ACTOR_USER,
+            'event' => $event, 'subject_type' => $type, 'subject_id' => $subject,
+            'changed_fields' => json_encode($fields), 'created_at' => $at,
+        ];
     }
 
     private function user(string $name, string $local, string $role, CarbonImmutable $created, array $extra = []): array
     {
-        return [
+        $user = [
             'name' => $name,
             'email' => $local.'@'.self::DOMAIN,
             'password' => $this->passwordHash,
@@ -552,6 +761,11 @@ final class SimulationDataset
             'updated_at' => $created,
             ...$extra,
         ];
+        // T-S19-01: el correo queda verificado al crear la contraseña desde un enlace enviado por correo.
+        $user['setup_delivery'] = SetupDeliveryMethod::EMAIL->value;
+        $user['email_verified_at'] = $user['password_setup_required'] ? null : $created;
+
+        return $user;
     }
 
     /** @return list<int> */
@@ -569,7 +783,11 @@ final class SimulationDataset
             $state = $this->pick($neighbors);
         }
 
-        return [$state, $this->pick($this->municipalities[$state])];
+        // La mayoría vive en las ciudades principales del estado, si la lista las tiene.
+        $cities = SimulationCatalog::MAIN_CITIES[$state] ?? [];
+        $main = array_values(array_filter($this->municipalities[$state], fn (array $item) => in_array($item['name'], $cities, true)));
+
+        return [$state, $this->pick($main !== [] && $this->chance(0.9) ? $main : $this->municipalities[$state])];
     }
 
     private function personName(): string
