@@ -27,8 +27,6 @@ const COMPOSER_MAX_HEIGHT_PX = 144
 
 /** El contador aparece al acercarse al límite de 2000 caracteres. */
 export const COUNTER_FROM = 1800
-/** Tiempo sin desplazarse tras el que el separador de día fijo se desvanece. */
-export const DAY_LABEL_IDLE_MS = 1200
 /** Prefijo del borrador de cada conversación en sessionStorage (declarado en la política de cookies, HU-S15-02). */
 export const DRAFT_KEY_PREFIX = 'linkage-draft'
 export const SEND_HINT = 'Enter para enviar; Shift + Enter para un salto de línea.'
@@ -176,8 +174,8 @@ export function LinkageConversation({ linkageRequestId, role, status, intro = []
   const days = layoutThread(bubbles)
 
   // T-S13-07: el encabezado y el campo de texto flotan sobre el hilo con efecto de vidrio. Sus alturas reales se pasan
-  // al hilo como relleno (--chat-top, --chat-bottom), para que el primer y el último mensaje no queden tapados y los
-  // separadores de día se fijen justo bajo el encabezado. Se escriben en el estilo, sin volver a renderizar.
+  // al hilo como relleno (--chat-top, --chat-bottom), para que el primer y el último mensaje no queden tapados.
+  // Se escriben en el estilo, sin volver a renderizar.
   useLayoutEffect(() => {
     const measure = () => {
       frame.current?.style.setProperty('--chat-top', `${bar.current?.offsetHeight ?? 0}px`)
@@ -213,25 +211,9 @@ export function LinkageConversation({ linkageRequestId, role, status, intro = []
     }
   }, [count])
 
-  // T-S13-07: el separador fijo bajo el encabezado se muestra mientras se desplaza y se desvanece después; el que
-  // está en su lugar dentro del hilo no cambia. Se marca directamente en el DOM para no volver a renderizar el hilo.
-  const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(idleTimer.current), [])
-  function revealDayLabels(list: HTMLElement) {
-    const listTop = list.getBoundingClientRect().top
-    for (const label of list.querySelectorAll<HTMLElement>('.linkage-day-label')) {
-      const stickyTop = parseFloat(getComputedStyle(label).top) || 0
-      label.classList.toggle('stuck', label.getBoundingClientRect().top - listTop <= stickyTop + 1)
-    }
-    list.classList.add('is-scrolling')
-    clearTimeout(idleTimer.current)
-    idleTimer.current = setTimeout(() => list.classList.remove('is-scrolling'), DAY_LABEL_IDLE_MS)
-  }
-
   function onScroll() {
     const list = thread.current
     if (!list) return
-    revealDayLabels(list)
     following.current = list.scrollHeight - list.scrollTop - list.clientHeight <= STICK_THRESHOLD_PX
     if (following.current) setUnseen(false)
   }
@@ -293,7 +275,7 @@ export function LinkageConversation({ linkageRequestId, role, status, intro = []
           : data && bubbles.length === 0 ? <p className="linkage-thread-empty">{emptyText}</p>
           : days.map((day) => (
             <section key={day.key} className="linkage-day" aria-label={day.label}>
-              {/* Separador del día: se queda fijo bajo el encabezado mientras su día está a la vista. */}
+              {/* Separador del día: estático, antes del primer mensaje de su día; se desplaza con el hilo. */}
               <p className="linkage-day-label" aria-hidden="true"><span>{day.label}</span></p>
               <ol className="linkage-thread-list">
                 {day.bubbles.map((bubble) => {
