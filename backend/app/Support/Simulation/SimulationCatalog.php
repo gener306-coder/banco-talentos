@@ -134,11 +134,107 @@ final class SimulationCatalog
         'Quisiéramos coordinar una entrevista con la institución.',
     ];
 
-    public const RESPONSE_MESSAGES = [
+    public const ACCEPTANCE_MESSAGES = [
         'Coordinemos la entrevista con el área de vinculación.',
         'El alumno está disponible a partir del próximo periodo.',
+        'Con gusto iniciamos el proceso; quedamos atentos para acordar el plan de formación.',
+    ];
+
+    public const REJECTION_MESSAGES = [
         'Por ahora el alumno ya cuenta con un proyecto de Educación Dual.',
         'Gracias por su interés; el perfil no coincide con el periodo solicitado.',
+        'El alumno prefirió continuar con su carga académica este periodo.',
+    ];
+
+    public const TERMINATION_REASONS = [
+        'El proyecto concluyó antes de lo previsto.',
+        'El alumno cambió de horario y ya no puede asistir a la empresa.',
+        'Se acordó reasignar el proyecto al siguiente periodo.',
+    ];
+
+    /** Conversaciones entre la empresa y la institución: [lado, mensaje], en orden. */
+    public const CONVERSATIONS = [
+        [
+            ['COMPANY', 'Buen día. Gracias por aceptar la solicitud. ¿Qué días podría asistir el alumno a una entrevista?'],
+            ['INSTITUTION', 'Buen día. Tiene disponibles martes y jueves por la mañana.'],
+            ['COMPANY', 'Perfecto, proponemos el jueves a las 10:00 en nuestras oficinas.'],
+            ['INSTITUTION', 'Confirmado. El alumno llevará su carta de presentación.'],
+            ['COMPANY', 'La entrevista fue muy buena. Nos gustaría iniciar el proyecto el próximo mes.'],
+        ],
+        [
+            ['INSTITUTION', 'Hola, compartimos el interés en el proyecto. ¿Nos pueden indicar el nombre del mentor asignado?'],
+            ['COMPANY', 'Claro. El mentor será el responsable del área; en estos días confirmamos su horario.'],
+            ['INSTITUTION', 'Gracias. Con eso preparamos el plan de formación.'],
+            ['COMPANY', 'De acuerdo. ¿Necesitan algún documento de la empresa para el convenio?'],
+        ],
+        [
+            ['COMPANY', '¿El alumno cuenta con seguro vigente para ingresar a la planta?'],
+            ['INSTITUTION', 'Sí, su seguro facultativo está vigente. Ya validamos el comprobante.'],
+            ['COMPANY', 'Excelente. La inducción de seguridad es el lunes a las 8:00.'],
+            ['INSTITUTION', 'Anotado, el alumno estará puntual.'],
+        ],
+        [
+            ['INSTITUTION', 'Con gusto participamos. ¿Les resulta suficiente la información del perfil del alumno?'],
+            ['COMPANY', 'Sí, muchas gracias. Su perfil encaja muy bien con el proyecto.'],
+            ['INSTITUTION', 'Nos da gusto. ¿Cuál sería la fecha tentativa de inicio?'],
+        ],
+    ];
+
+    /** Enlaces ficticios por área, con el folio del alumno; cada tipo respeta el dominio que exige config/cv.php. */
+    public const LINKS = [
+        'tech' => ['github' => 'https://github.com/demo-dual-%d', 'linkedin' => 'https://www.linkedin.com/in/demo-dual-%d'],
+        'engineering' => ['linkedin' => 'https://www.linkedin.com/in/demo-dual-%d'],
+        'business' => ['linkedin' => 'https://www.linkedin.com/in/demo-dual-%d'],
+        'health' => ['linkedin' => 'https://www.linkedin.com/in/demo-dual-%d'],
+        'design' => ['behance' => 'https://www.behance.net/demo-dual-%d', 'portfolio' => 'https://portafolio.example.com/demo-dual-%d'],
+        'agro' => ['linkedin' => 'https://www.linkedin.com/in/demo-dual-%d'],
+    ];
+
+    public const INSURERS = ['ISSSTE', 'Seguro escolar institucional', 'Aseguradora Horizonte (ficticia)'];
+
+    /** Instituciones ficticias para la demostración, acordes con el estado principal; '*' para cualquier otro estado. */
+    public const INSTITUTION_NAMES = [
+        '15' => [
+            'Universidad Tecnológica del Nevado', 'Instituto Politécnico de la Sierra', 'Universidad del Valle del Sur',
+            'Instituto Tecnológico de los Volcanes', 'Universidad Politécnica Bosque de Agua', 'Universidad Tecnológica Cumbres del Centro',
+            'Instituto Tecnológico Lago Dorado', 'Universidad Intercultural del Altiplano', 'Universidad Dual del Centro',
+            'Instituto Superior Monte Verde',
+        ],
+        '28' => [
+            'Universidad Tecnológica del Litoral', 'Instituto Politécnico de la Sierra', 'Universidad del Valle del Sur',
+            'Instituto Tecnológico Laguna Madre', 'Universidad Politécnica Ribera del Bravo', 'Universidad Tecnológica Costa Esmeralda',
+            'Instituto Tecnológico Faro del Golfo', 'Universidad Intercultural del Altiplano', 'Universidad Dual del Noreste',
+            'Instituto Superior Bahía Dorada',
+        ],
+        '*' => [
+            'Universidad Tecnológica del Horizonte', 'Instituto Politécnico de la Sierra', 'Universidad del Valle del Sur',
+            'Instituto Tecnológico Monte Claro', 'Universidad Politécnica Río Sereno', 'Universidad Tecnológica Campo Verde',
+            'Instituto Tecnológico Vista Alegre', 'Universidad Intercultural del Altiplano', 'Universidad Dual Nacional',
+            'Instituto Superior Bahía Dorada',
+        ],
+    ];
+
+    /** Clave LADA de los teléfonos ficticios de las instituciones, por estado principal. */
+    public const PHONE_AREA_CODES = ['15' => '722', '28' => '834', '*' => '555'];
+
+    /** Ciudades principales de los estados de la demostración. */
+    public const MAIN_CITIES = [
+        '15' => ['Toluca', 'Metepec', 'Lerma', 'Zinacantepec', 'Naucalpan de Juárez', 'Tlalnepantla de Baz', 'Ecatepec de Morelos',
+            'Nezahualcóyotl', 'Cuautitlán Izcalli', 'Atizapán de Zaragoza', 'Texcoco', 'Huixquilucan', 'Tultitlán', 'Chimalhuacán'],
+        '09' => ['Iztapalapa', 'Gustavo A. Madero', 'Coyoacán', 'Azcapotzalco', 'Álvaro Obregón', 'Tlalpan', 'Cuauhtémoc'],
+        '28' => ['Reynosa', 'Matamoros', 'Nuevo Laredo', 'Tampico', 'Altamira', 'Ciudad Madero', 'Victoria', 'El Mante', 'Río Bravo'],
+        '19' => ['Monterrey', 'Apodaca', 'Guadalupe', 'San Nicolás de los Garza'],
+        '24' => ['San Luis Potosí', 'Ciudad Valles'],
+        '30' => ['Pánuco', 'Tuxpan', 'Poza Rica de Hidalgo'],
+    ];
+
+    /** Primera palabra del nombre de la empresa, acorde con su sector; los demás usan COMPANY_WORDS. */
+    public const SECTOR_WORDS = [
+        '31-33' => ['Industrias', 'Manufacturas', 'Maquiladora', 'Ensambles'], '54' => ['Consultores', 'Ingeniería', 'Soluciones'],
+        '43' => ['Distribuidora', 'Mayoreo'], '46' => ['Comercializadora', 'Tiendas'], '48-49' => ['Logística', 'Transportes'],
+        '51' => ['Tecnologías', 'Medios'], '23' => ['Constructora', 'Desarrollos'], '72' => ['Hoteles', 'Restaurantes'],
+        '62' => ['Clínica', 'Hospital'], '56' => ['Servicios', 'Corporativo'], '52' => ['Financiera', 'Grupo'],
+        '11' => ['Agrícola', 'Agroindustrias'], '61' => ['Capacitación', 'Centro Educativo'], '81' => ['Servicios', 'Talleres'],
     ];
 
     /** Estados vecinos para repartir el 15 % de ubicaciones fuera del estado principal. */

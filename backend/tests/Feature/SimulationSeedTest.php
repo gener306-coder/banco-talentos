@@ -23,7 +23,9 @@ function simulationSeed(array $options = []): int
 it('loads a small consistent dataset with demo accounts that can sign in', function () {
     expect(simulationSeed())->toBe(0);
 
-    expect(DB::table('institutions')->count())->toBe(2)
+    // Más las dos instituciones invitadas sin perfil de HU-S16-06.
+    expect(DB::table('institutions')->count())->toBe(4)
+        ->and(DB::table('institutions')->whereNotNull('name')->whereNull('onboarding_dismissed_at')->count())->toBe(0)
         ->and(DB::table('institutions')->where('is_active', false)->count())->toBe(1)
         ->and(DB::table('students')->count())->toBeGreaterThan(20)
         // Más las tres invitadas sin perfil de HU-S14-02, que no reciben oportunidades.
@@ -45,7 +47,7 @@ it('loads a small consistent dataset with demo accounts that can sign in', funct
         ->leftJoin('users as r', 'r.id', '=', 'l.responded_by')
         ->where(fn ($query) => $query->whereColumn('s.institution_id', '<>', 'l.institution_id')
             ->orWhereColumn('o.company_id', '<>', 'l.company_id')
-            ->orWhere(fn ($answered) => $answered->whereIn('l.status', ['ACEPTADA', 'RECHAZADA'])
+            ->orWhere(fn ($answered) => $answered->whereIn('l.status', ['ACEPTADA', 'RECHAZADA', 'BAJA'])
                 ->where(fn ($bad) => $bad->whereNull('l.responded_at')->orWhereColumn('r.institution_id', '<>', 'l.institution_id')))
             ->orWhere(fn ($open) => $open->whereIn('l.status', ['PENDIENTE_INSTITUCION', 'CANCELADA'])->whereNotNull('l.responded_by'))
             ->orWhereColumn('l.created_at', '<', 's.created_at'))
@@ -60,6 +62,24 @@ it('loads a small consistent dataset with demo accounts that can sign in', funct
         $this->initializeCookieBrowser();
         $this->loginWithCookies(User::query()->where('email', "{$local}@sim.test")->firstOrFail(), ['password' => SIMULATION_PASSWORD])->assertOk();
     }
+});
+
+it('covers the current linkage lifecycle: conversations, terminations, shared profiles and audit events', function () {
+    simulationSeed(['--students' => 40, '--linkages' => 120, '--opportunities' => 30]);
+
+    expect(DB::table('linkage_requests')->distinct()->pluck('status')->sort()->values()->all())
+        ->toBe(['ACEPTADA', 'BAJA', 'CANCELADA', 'PENDIENTE_INSTITUCION', 'RECHAZADA'])
+        ->and(DB::table('linkage_messages')->count())->toBeGreaterThan(0)
+        ->and(DB::table('student_disclosures')->whereNull('revoked_at')->count())->toBeGreaterThan(0)
+        ->and(DB::table('account_audit_events')->count())->toBeGreaterThan(0)
+        ->and(DB::table('skills')->whereRaw("aliases <> '[]'::jsonb")->count())->toBeGreaterThan(0);
+
+    // T-S14-11: ninguna oportunidad acepta más que sus lugares.
+    expect(DB::table('opportunities as o')->whereRaw("(SELECT count(*) FROM linkage_requests l WHERE l.opportunity_id = o.id AND l.status = 'ACEPTADA') > o.vacancies")->count())->toBe(0);
+    // Solo hay conversación y ficha vigente donde la aplicación las permite.
+    expect(DB::table('linkage_messages as m')->join('linkage_requests as l', 'l.id', '=', 'm.linkage_request_id')->whereNotIn('l.status', ['ACEPTADA', 'BAJA'])->count())->toBe(0)
+        ->and(DB::table('student_disclosures as d')->join('linkage_requests as l', 'l.id', '=', 'd.linkage_request_id')->whereNull('d.revoked_at')->where('l.status', '<>', 'ACEPTADA')->count())->toBe(0)
+        ->and(DB::table('linkage_messages')->whereColumn('created_at', '>', DB::raw('now()'))->count())->toBe(0);
 });
 
 it('refuses to load over existing data without --fresh', function () {

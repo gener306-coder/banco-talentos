@@ -287,6 +287,7 @@ Para ver el sistema con volumen de piloto (unos 43 000 alumnos en 16 institucion
 sh scripts/simulation.sh up                     # frontend http://localhost:5180 · API http://localhost:8100
 sh scripts/simulation.sh seed                   # datos aleatorios; imprime las cuentas de demostración y su contraseña
 sh scripts/simulation.sh seed --fresh --students=15000 --seed=7   # recargar con otro volumen o semilla
+sh scripts/simulation.sh demo --password=…      # reemplaza todo por los datos de demostración (volumen legible y videos)
 sh scripts/simulation.sh benchmark --password=… # p50/p95 de los endpoints principales
 sh scripts/simulation.sh explain                # EXPLAIN ANALYZE de las consultas más lentas
 sh scripts/simulation.sh down                   # detener conservando los datos (down --purge los borra)

@@ -24,6 +24,12 @@ case "$command" in
     seed)
         artisan simulation:seed "$@"
         ;;
+    demo)
+        # Datos de demostración: volumen legible en pantalla y todos los módulos con contenido. Reemplaza los anteriores.
+        artisan simulation:seed --fresh --state=15 --institutions=10 --students=160 --companies=40 --opportunities=110 --linkages=450 --videos=3 "$@"
+        # migrate:fresh borra la tabla de la caché que usa el worker.
+        compose restart worker
+        ;;
     benchmark)
         artisan simulation:benchmark "$@"
         ;;
@@ -40,7 +46,7 @@ case "$command" in
         fi
         ;;
     *)
-        echo 'Uso: sh scripts/simulation.sh up | seed [opciones] | benchmark --password=... | explain | down [--purge]' >&2
+        echo 'Uso: sh scripts/simulation.sh up | seed [opciones] | demo [--password=...] | benchmark --password=... | explain | down [--purge]' >&2
         exit 2
         ;;
 esac
